@@ -8,9 +8,15 @@ import UsageCore
 //   usagebar-bridge uninstall   登録を外す
 //   usagebar-bridge status      受け取った最新の値を表示する
 //
+//   usagebar-bridge antigravity             `agy usage --json` の出力を標準入力から受け取る
+//   usagebar-bridge antigravity install     ~/.gemini/config/hooks.json にフックを登録する
+//   usagebar-bridge antigravity uninstall   登録を外す
+//
 // 通信は一切しない。標準入力から数値だけを取り出し、~/.claude/usagebar/ に書くだけ。
 // モデルごとの週間枠（Fable など）は標準入力に含まれないため、Claude Code が ~/.claude.json に
 // 残した取得結果から、枠の名前と数値だけを読む。
+// Antigravity CLI は利用上限をファイルに残さないため、フックが `agy usage --json` を実行し、その出力を
+// このコマンドに渡す。通信するのは agy 自身で、このコマンドは出力から数値だけを取り出して ~/.gemini/usagebar/ に書く。
 
 let maxStdinBytes = 4 << 20
 
@@ -41,6 +47,15 @@ func ensurePrivateDirectory(_ path: String) -> Bool {
         return true
     }
     return mkdir(path, 0o700) == 0
+}
+
+/// agy が作ったディレクトリ（~/.gemini など）を確かめる。権限は変えない。無ければ作る。
+func ensureOwnedDirectory(_ path: String, createMode: mode_t) -> Bool {
+    var st = stat()
+    if lstat(path, &st) == 0 {
+        return (st.st_mode & S_IFMT) == S_IFDIR && st.st_uid == getuid()
+    }
+    return mkdir(path, createMode) == 0
 }
 
 /// 同じディレクトリに一時ファイルを作ってから rename し、読み手が書きかけの内容を見ないようにする。
@@ -136,13 +151,13 @@ enum InstallError: Error, CustomStringConvertible {
             return tr("""
             このコマンドはビルド用のフォルダにあります:
               \(path)
-            次のビルドで消えると、Claude Code のステータスラインが動かなくなります。
+            次のビルドで消えると、Claude Code や Antigravity CLI から呼べなくなります。
             scripts/build-app.sh --install で ~/Applications に配置し、そこにある usagebar-bridge で install を実行してください。
             （このまま登録する場合は --force を付けてください）
             """, """
             This command is inside a build folder:
               \(path)
-            The next build deletes it, and Claude Code's status line would stop working.
+            The next build deletes it, and Claude Code or Antigravity CLI could no longer run it.
             Run scripts/build-app.sh --install, then run install with the usagebar-bridge in ~/Applications.
             (To register this path anyway, add --force.)
             """)
@@ -266,7 +281,86 @@ func uninstall() throws {
     print(tr("statusLine の登録を外しました。", "Removed the statusLine entry."))
 }
 
+// MARK: - Antigravity のフック
+
+func installAntigravity(force: Bool) throws {
+    let path = UsagePaths.antigravityHooks
+    let executable = ownExecutablePath()
+    if !force, executable.contains("/.build/") || executable.contains("/build.noindex/") {
+        throw InstallError.temporaryLocation(executable)
+    }
+    let gemini = (UsagePaths.antigravityConfigDirectory as NSString).deletingLastPathComponent
+    guard ensureOwnedDirectory(gemini, createMode: 0o755),
+          ensureOwnedDirectory(UsagePaths.antigravityConfigDirectory, createMode: 0o755) else {
+        throw InstallError.writeFailed(tr("\(UsagePaths.antigravityConfigDirectory) が自分のディレクトリではありません",
+                                          "\(UsagePaths.antigravityConfigDirectory) is not a directory you own"))
+    }
+    var hooks: [String: Any]
+    let fingerprint: FileFingerprint
+    do { (hooks, fingerprint) = try loadSettings(path) } catch let error as InstallError { throw error } catch {
+        throw InstallError.settingsUnreadable(error.localizedDescription)
+    }
+    let agy = AntigravityHook.findAgy(path: ProcessInfo.processInfo.environment["PATH"] ?? "")
+    hooks = AntigravityHook.installing(into: hooks, command: AntigravityHook.command(agy: agy, bridge: executable))
+    try saveSettings(hooks, to: path, expecting: fingerprint)
+    print(tr("Antigravity CLI のフックを登録しました: \(path)", "Registered the Antigravity CLI hook: \(path)"))
+    print("agy: \(agy)")
+    print(tr("Antigravity CLI で次に応答を受け取ったときから、UsageBar に使用率が表示されます（取得に 20 秒ほどかかります）。",
+             "UsageBar shows Antigravity's usage from the next response Antigravity CLI receives (fetching takes about 20 seconds)."))
+}
+
+func uninstallAntigravity() throws {
+    let path = UsagePaths.antigravityHooks
+    let (hooks, fingerprint) = try loadSettings(path)
+    guard let removed = AntigravityHook.removing(from: hooks) else {
+        print(tr("UsageBar のフックは登録されていません。変更しませんでした。",
+                 "UsageBar's hook is not registered. Nothing was changed."))
+        return
+    }
+    try saveSettings(removed, to: path, expecting: fingerprint)
+    print(tr("Antigravity CLI のフックの登録を外しました。", "Removed the Antigravity CLI hook."))
+}
+
+/// `agy usage --json` の出力を受け取り、数値だけを書く。何も出力しない（フックの出力として解釈されないように）。
+func receiveAntigravityUsage() {
+    let now = Date()
+    let input = readStdin(limit: maxStdinBytes)
+    guard let fresh = AntigravityQuotaSnapshot.fromUsageOutput(input, now: now) else { return }
+    let previous = AntigravityQuotaSnapshot.load(path: UsagePaths.antigravityQuotaSnapshot)
+    let merged = fresh.merged(onto: previous, now: now)
+    let gemini = (UsagePaths.antigravityBridgeDirectory as NSString).deletingLastPathComponent
+    guard let data = try? merged.encoded(),
+          ensureOwnedDirectory(gemini, createMode: 0o755),
+          ensurePrivateDirectory(UsagePaths.antigravityBridgeDirectory) else { return }
+    _ = writeAtomically(data, to: UsagePaths.antigravityQuotaSnapshot)
+}
+
+func printWindows(_ limits: RateLimitSnapshot, now: Date) {
+    for window in limits.windows {
+        let reset = window.resetsAt.map { tr(" / リセット \($0)", " / resets \($0)") } ?? ""
+        let age = window.observedAt.map {
+            let elapsed = shortDuration(now.timeIntervalSince($0))
+            return tr(" / \(elapsed) 前の値", " / as of \(elapsed) ago")
+        } ?? ""
+        print("\(window.label(in: language)): \(window.usedPercent)%\(reset)\(age)")
+    }
+}
+
+func printAntigravityStatus() {
+    guard let snapshot = AntigravityQuotaSnapshot.load(path: UsagePaths.antigravityQuotaSnapshot) else {
+        print(tr("Antigravity: まだ値を受け取っていません（\(UsagePaths.antigravityQuotaSnapshot)）。",
+                 "Antigravity: no values received yet (\(UsagePaths.antigravityQuotaSnapshot))."))
+        return
+    }
+    let now = Date()
+    let observed = Date(timeIntervalSince1970: snapshot.observed_at)
+    let elapsed = shortDuration(now.timeIntervalSince(observed))
+    print(tr("Antigravity 受信時刻: \(observed)（\(elapsed) 前）", "Antigravity received: \(observed) (\(elapsed) ago)"))
+    printWindows(snapshot.rateLimitSnapshot, now: now)
+}
+
 func printStatus() {
+    defer { printAntigravityStatus() }
     guard let snapshot = ClaudeBridgeSnapshot.load(path: UsagePaths.claudeBridgeSnapshot) else {
         print(tr("まだ値を受け取っていません（\(UsagePaths.claudeBridgeSnapshot)）。",
                  "No values received yet (\(UsagePaths.claudeBridgeSnapshot))."))
@@ -276,14 +370,7 @@ func printStatus() {
     let observed = Date(timeIntervalSince1970: snapshot.observed_at)
     let elapsed = shortDuration(now.timeIntervalSince(observed))
     print(tr("受信時刻: \(observed)（\(elapsed) 前）", "Received: \(observed) (\(elapsed) ago)"))
-    for window in snapshot.rateLimitSnapshot.windows {
-        let reset = window.resetsAt.map { tr(" / リセット \($0)", " / resets \($0)") } ?? ""
-        let age = window.observedAt.map {
-            let elapsed = shortDuration(now.timeIntervalSince($0))
-            return tr(" / \(elapsed) 前の値", " / as of \(elapsed) ago")
-        } ?? ""
-        print("\(window.label(in: language)): \(window.usedPercent)%\(reset)\(age)")
-    }
+    printWindows(snapshot.rateLimitSnapshot, now: now)
 }
 
 // MARK: - 入口
@@ -317,7 +404,21 @@ case "uninstall":
     }
 case "status":
     printStatus()
+case "antigravity":
+    do {
+        switch arguments.dropFirst().first {
+        case nil: receiveAntigravityUsage()
+        case "install": try installAntigravity(force: arguments.contains("--force"))
+        case "uninstall": try uninstallAntigravity()
+        default:
+            FileHandle.standardError.write(Data((tr("使い方", "Usage") + ": usagebar-bridge antigravity [install [--force] | uninstall]\n").utf8))
+            exit(2)
+        }
+    } catch {
+        FileHandle.standardError.write(Data("\(error)\n".utf8))
+        exit(1)
+    }
 default:
-    FileHandle.standardError.write(Data((tr("使い方", "Usage") + ": usagebar-bridge [install [--force] | uninstall | status]\n").utf8))
+    FileHandle.standardError.write(Data((tr("使い方", "Usage") + ": usagebar-bridge [install [--force] | uninstall | status | antigravity [install [--force] | uninstall]]\n").utf8))
     exit(2)
 }

@@ -73,14 +73,17 @@ public struct RateWindow: Sendable, Equatable, Identifiable {
     public var scope: String?
     /// この枠だけ取得時刻が違うときの時刻。nil なら `RateLimitSnapshot.observedAt` と同じ。
     public var observedAt: Date?
+    /// 枠の長さがわからないときに画面に出す名前（Antigravity の "Weekly Limit Remaining" など）。
+    public var name: String?
 
-    public init(id: String, usedPercent: Double, windowMinutes: Int?, resetsAt: Date?, scope: String? = nil, observedAt: Date? = nil) {
+    public init(id: String, usedPercent: Double, windowMinutes: Int?, resetsAt: Date?, scope: String? = nil, observedAt: Date? = nil, name: String? = nil) {
         self.id = id
         self.usedPercent = usedPercent
         self.windowMinutes = windowMinutes
         self.resetsAt = resetsAt
         self.scope = scope
         self.observedAt = observedAt
+        self.name = name
     }
 
     /// リセット時刻を過ぎた枠は、次に CLI を使って新しい値が届くまで 0% とみなす。
@@ -114,7 +117,7 @@ public struct RateWindow: Sendable, Equatable, Identifiable {
             case "five_hour": return ja ? "5時間枠" : "5-hour"
             case "seven_day": return ja ? "週間枠" : "Weekly"
             case "spend_limit": return ja ? "利用額の上限" : "Spend limit"
-            default: return id
+            default: return name ?? id
             }
         }
     }
@@ -163,11 +166,13 @@ public struct ModelTokens: Sendable, Equatable, Identifiable {
 public enum Provider: String, Sendable, CaseIterable {
     case claude
     case codex
+    case antigravity
 
     public var displayName: String {
         switch self {
         case .claude: return "Claude"
         case .codex: return "Codex"
+        case .antigravity: return "Antigravity"
         }
     }
 }
@@ -210,11 +215,21 @@ public struct ProviderSummary: Sendable, Equatable {
 public struct UsageSummary: Sendable, Equatable {
     public var claude: ProviderSummary
     public var codex: ProviderSummary
+    public var antigravity: ProviderSummary
     public var generatedAt: Date
 
-    public init(claude: ProviderSummary, codex: ProviderSummary, generatedAt: Date) {
+    public init(claude: ProviderSummary, codex: ProviderSummary, antigravity: ProviderSummary = ProviderSummary(provider: .antigravity), generatedAt: Date) {
         self.claude = claude
         self.codex = codex
+        self.antigravity = antigravity
         self.generatedAt = generatedAt
+    }
+
+    public func provider(_ provider: Provider) -> ProviderSummary {
+        switch provider {
+        case .claude: return claude
+        case .codex: return codex
+        case .antigravity: return antigravity
+        }
     }
 }

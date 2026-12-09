@@ -29,6 +29,7 @@ enum PreviewRenderer {
         let label = MenuBarLabel(
             claudePercent: store.menuBarPercent(for: .claude),
             codexPercent: store.menuBarPercent(for: .codex),
+            antigravityPercent: store.menuBarPercent(for: .antigravity),
             showPercent: true,
             language: store.language
         )

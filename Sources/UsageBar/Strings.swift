@@ -33,6 +33,15 @@ struct Strings {
           "No usage found yet. Use Codex CLI and UsageBar will read it from the logs.")
     }
 
+    var antigravitySetupIntro: String {
+        t("使用率はまだ届いていません。Antigravity CLI は使用率をファイルに残さないため、応答のたびに agy usage を実行するフックを登録します。次のコマンドを一度だけ実行してください。",
+          "No usage received yet. Antigravity CLI does not save its usage to a file, so UsageBar registers a hook that runs agy usage after each response. Run this command once:")
+    }
+    var antigravitySetupAfter: String {
+        t("設定後、Antigravity CLI で応答を受け取るたびに更新されます（取得に 20 秒ほどかかります）。",
+          "After that, it updates every time Antigravity CLI receives a response (fetching takes about 20 seconds).")
+    }
+
     func modelWindowStale(_ ago: String) -> String {
         t("\(ago)の値です。Claude Code で /usage を開くと更新されます。",
           "As of \(ago). Open /usage in Claude Code to update it.")
@@ -71,8 +80,12 @@ struct Strings {
     var reload: String { t("再読み込み", "Reload") }
     var quit: String { t("終了", "Quit") }
 
-    func menuBarAccessibility(claude: String, codex: String) -> String {
-        t("Claude \(claude)、Codex \(codex)", "Claude \(claude), Codex \(codex)")
+    func menuBarAccessibility(claude: String, codex: String, antigravity: String?) -> String {
+        if let antigravity {
+            return t("Claude \(claude)、Codex \(codex)、Antigravity \(antigravity)",
+                     "Claude \(claude), Codex \(codex), Antigravity \(antigravity)")
+        }
+        return t("Claude \(claude)、Codex \(codex)", "Claude \(claude), Codex \(codex)")
     }
 
     func note(_ note: ProviderNote) -> String {
@@ -80,6 +93,9 @@ struct Strings {
         case .claudeBridgeNotConfigured:
             return t("使用率は Claude Code のステータスライン連携（usagebar-bridge）から受け取ります。",
                      "Usage comes from the Claude Code status line helper (usagebar-bridge).")
+        case .antigravityHookNotConfigured:
+            return t("使用率は Antigravity CLI のフック（usagebar-bridge antigravity）から受け取ります。",
+                     "Usage comes from the Antigravity CLI hook (usagebar-bridge antigravity).")
         case .compressedLogsSkipped(let count):
             return t("圧縮済み（.zst）の古いログ \(count) 件はトークン数の集計に含めていません。",
                      "\(count) older compressed (.zst) logs are not included in the token totals.")

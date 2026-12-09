@@ -7,6 +7,7 @@
     付けなければ、アプリからの通信（DNS を含む）は OS が遮断する。
   - ファイルは次のディレクトリだけを読み取り専用で許可する。
     ~/.codex/auth.json や Keychain など、認証情報のある場所は含めない。
+    ~/.gemini/ は、中継コマンドが書く ~/.gemini/usagebar/ だけを許可する（Antigravity の会話や設定は読めない）。
 -->
 <plist version="1.0">
 <dict>
@@ -18,6 +19,7 @@
 		<string>/.claude/usagebar/</string>
 		<string>/.codex/sessions/</string>
 		<string>/.codex/archived_sessions/</string>
+		<string>/.gemini/usagebar/</string>
 	</array>
 </dict>
 </plist>

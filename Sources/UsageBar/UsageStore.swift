@@ -80,14 +80,12 @@ final class UsageStore: ObservableObject {
 
     // MARK: - 表示用の値
 
-    var claudeBridgeExecutablePath: String {
+    var bridgeExecutablePath: String {
         Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/usagebar-bridge").path
     }
 
     func menuBarPercent(for provider: Provider) -> Double? {
-        guard let summary else { return nil }
-        let providerSummary = provider == .claude ? summary.claude : summary.codex
-        return providerSummary.rateLimits?.highestPercent(at: now)
+        summary?.provider(provider).rateLimits?.highestPercent(at: now)
     }
 
     // MARK: - 操作
@@ -155,11 +153,13 @@ final class UsageStore: ObservableObject {
         guard !Self.sameContent(latest, summary) else { return }
         let previous = summary
         summary = latest
-        if previous?.claude.rateLimits != latest.claude.rateLimits || previous?.codex.rateLimits != latest.codex.rateLimits {
+        if Provider.allCases.contains(where: { previous?.provider($0).rateLimits != latest.provider($0).rateLimits }) {
             // 使用率の数値だけを、この Mac の unified logging に残す（`log show --predicate 'subsystem == "local.usagebar"'`）。
-            let claude = latest.claude.rateLimits?.highestPercent(at: current).map { String(format: "%.0f", $0) } ?? "-"
-            let codex = latest.codex.rateLimits?.highestPercent(at: current).map { String(format: "%.0f", $0) } ?? "-"
-            Self.logger.notice("rate limits updated claude=\(claude, privacy: .public)% codex=\(codex, privacy: .public)%")
+            func percent(_ provider: Provider) -> String {
+                latest.provider(provider).rateLimits?.highestPercent(at: current).map { String(format: "%.0f", $0) } ?? "-"
+            }
+            let claude = percent(.claude), codex = percent(.codex), antigravity = percent(.antigravity)
+            Self.logger.notice("rate limits updated claude=\(claude, privacy: .public)% codex=\(codex, privacy: .public)% antigravity=\(antigravity, privacy: .public)%")
         }
     }
 
@@ -178,6 +178,7 @@ final class UsageStore: ObservableObject {
             UsagePaths.claudeBridgeDirectory,
             UsagePaths.codexSessions,
             UsagePaths.codexArchivedSessions,
+            UsagePaths.antigravityBridgeDirectory,
         ]
         let existing = candidates.filter { path in
             var isDirectory: ObjCBool = false

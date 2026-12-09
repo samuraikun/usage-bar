@@ -42,6 +42,8 @@ public enum LanguagePreference: String, Sendable, CaseIterable, Identifiable {
 public enum ProviderNote: Sendable, Equatable, Hashable {
     /// Claude の使用率を受け取る中継コマンドが、まだ値を書いていない。
     case claudeBridgeNotConfigured
+    /// Antigravity の使用率を受け取るフックが、まだ値を書いていない。
+    case antigravityHookNotConfigured
     /// 圧縮済みの Codex のログを、トークン数の集計から外した件数。
     case compressedLogsSkipped(Int)
 }

@@ -6,14 +6,16 @@ public actor UsageEngine {
         public var claudeRoots: [String]
         public var codexRoots: [String]
         public var claudeBridgeSnapshotPath: String
+        public var antigravitySnapshotPath: String?
         /// これより古いファイルとイベントは読まない。
         public var lookback: TimeInterval
 
-        public init(claudeRoots: [String], codexRoots: [String], claudeBridgeSnapshotPath: String, lookback: TimeInterval = 8 * 24 * 3600) {
+        public init(claudeRoots: [String], codexRoots: [String], claudeBridgeSnapshotPath: String, antigravitySnapshotPath: String? = nil, lookback: TimeInterval = 8 * 24 * 3600) {
             // 走査で得るパスと FSEvents が知らせるパスを同じ表記にそろえる（/var と /private/var など）。
             self.claudeRoots = claudeRoots.map(UsageEngine.canonicalPath)
             self.codexRoots = codexRoots.map(UsageEngine.canonicalPath)
             self.claudeBridgeSnapshotPath = UsageEngine.canonicalPath(claudeBridgeSnapshotPath)
+            self.antigravitySnapshotPath = antigravitySnapshotPath.map(UsageEngine.canonicalPath)
             self.lookback = lookback
         }
 
@@ -21,7 +23,8 @@ public actor UsageEngine {
             Configuration(
                 claudeRoots: [UsagePaths.claudeProjects],
                 codexRoots: [UsagePaths.codexSessions, UsagePaths.codexArchivedSessions],
-                claudeBridgeSnapshotPath: UsagePaths.claudeBridgeSnapshot
+                claudeBridgeSnapshotPath: UsagePaths.claudeBridgeSnapshot,
+                antigravitySnapshotPath: UsagePaths.antigravityQuotaSnapshot
             )
         }
     }
@@ -44,6 +47,7 @@ public actor UsageEngine {
     /// `message.id` の無いイベントは重複を判定できないため、ファイルごとに持ち、読み直すときに捨てる。
     private var claudeUnkeyed: [String: [UsageEvent]] = [:]
     private var claudeSnapshot: ClaudeBridgeSnapshot?
+    private var antigravitySnapshot: AntigravityQuotaSnapshot?
 
     private var codexFiles: [String: CodexFile] = [:]
     private var codexCompressedFiles = 0
@@ -89,6 +93,7 @@ public actor UsageEngine {
         codexCompressedFiles = compressed
 
         reloadClaudeSnapshot()
+        reloadAntigravitySnapshot()
         prune(cutoff: cutoff)
     }
 
@@ -98,6 +103,8 @@ public actor UsageEngine {
         for path in changedPaths.map(Self.canonicalPath) {
             if path == config.claudeBridgeSnapshotPath {
                 reloadClaudeSnapshot()
+            } else if path == config.antigravitySnapshotPath {
+                reloadAntigravitySnapshot()
             } else if path.hasSuffix(".jsonl") {
                 if config.claudeRoots.contains(where: { Self.isInside(path, root: $0) }) {
                     readClaude(path: path, cutoff: cutoff)
@@ -165,6 +172,10 @@ public actor UsageEngine {
         claudeSnapshot = ClaudeBridgeSnapshot.load(path: config.claudeBridgeSnapshotPath)
     }
 
+    private func reloadAntigravitySnapshot() {
+        antigravitySnapshot = config.antigravitySnapshotPath.flatMap(AntigravityQuotaSnapshot.load(path:))
+    }
+
     private func prune(cutoff: Date) {
         claudeKeyed = claudeKeyed.filter { $0.value.timestamp >= cutoff }
         claudeUnkeyed = claudeUnkeyed.compactMapValues { events in
@@ -220,7 +231,17 @@ public actor UsageEngine {
             codexSummary.notes.append(.compressedLogsSkipped(codexCompressedFiles))
         }
 
-        return UsageSummary(claude: claudeSummary, codex: codexSummary, generatedAt: now)
+        // Antigravity はトークン数をファイルに残さないため、利用上限だけを出す。
+        var antigravitySummary = ProviderSummary(
+            provider: .antigravity,
+            rateLimits: antigravitySnapshot?.rateLimitSnapshot,
+            lastActivity: antigravitySnapshot.map { Date(timeIntervalSince1970: $0.observed_at) }
+        )
+        if antigravitySnapshot == nil {
+            antigravitySummary.notes.append(.antigravityHookNotConfigured)
+        }
+
+        return UsageSummary(claude: claudeSummary, codex: codexSummary, antigravity: antigravitySummary, generatedAt: now)
     }
 
     // MARK: - ファイル列挙

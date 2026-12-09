@@ -35,6 +35,7 @@ struct UsageBarApp: App {
             MenuBarLabel(
                 claudePercent: store.menuBarPercent(for: .claude),
                 codexPercent: store.menuBarPercent(for: .codex),
+                antigravityPercent: store.menuBarPercent(for: .antigravity),
                 showPercent: store.showPercentInMenuBar,
                 language: store.language
             )
@@ -53,7 +54,7 @@ enum DiagnosticSummary {
             await engine.scanAll()
             let summary = await engine.summary()
             let elapsed = Date().timeIntervalSince(started)
-            for provider in [summary.claude, summary.codex] {
+            for provider in Provider.allCases.map(summary.provider) {
                 print("[\(provider.provider.displayName)] files=\(provider.trackedFiles)")
                 if let limits = provider.rateLimits {
                     print("  rate limits observed \(Format.ago(limits.observedAt, now: summary.generatedAt, language: .en)) plan=\(limits.planType ?? "-")")

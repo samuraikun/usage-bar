@@ -18,6 +18,8 @@ struct PopoverView: View {
                 ProviderSection(summary: summary.claude, now: store.now)
                 Divider()
                 ProviderSection(summary: summary.codex, now: store.now)
+                Divider()
+                ProviderSection(summary: summary.antigravity, now: store.now)
             } else {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -61,9 +63,12 @@ private struct ProviderSection: View {
             } else {
                 missingLimits
             }
-            TokenSummaryView(summary: summary)
+            // Antigravity はトークン数をファイルに残さないため、使用率だけを出す。
+            if summary.provider != .antigravity {
+                TokenSummaryView(summary: summary)
+            }
             // 中継コマンドの案内は、値が届いていないときに上で詳しく出しているので重ねない。
-            ForEach(summary.notes.filter { $0 != .claudeBridgeNotConfigured }, id: \.self) { note in
+            ForEach(summary.notes.filter { $0 != .claudeBridgeNotConfigured && $0 != .antigravityHookNotConfigured }, id: \.self) { note in
                 Text(s.note(note)).font(.caption2).foregroundStyle(.secondary)
             }
         }
@@ -92,34 +97,43 @@ private struct ProviderSection: View {
     private var missingLimits: some View {
         switch summary.provider {
         case .claude:
-            VStack(alignment: .leading, spacing: 6) {
-                Text(s.claudeSetupIntro)
-                    .font(.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-                let command = "\(StatusLineCommand.quoted(store.claudeBridgeExecutablePath)) install"
-                HStack(alignment: .top, spacing: 6) {
-                    Text(command)
-                        .font(.system(.caption2, design: .monospaced))
-                        .textSelection(.enabled)
-                        .lineLimit(3)
-                        .padding(6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 5))
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(command, forType: .string)
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                    }
-                    .help(s.copyCommand)
-                }
-                Text(s.claudeSetupAfter)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+            setupInstructions(intro: s.claudeSetupIntro,
+                              command: "\(StatusLineCommand.quoted(store.bridgeExecutablePath)) install",
+                              after: s.claudeSetupAfter)
+        case .antigravity:
+            setupInstructions(intro: s.antigravitySetupIntro,
+                              command: "\(StatusLineCommand.quoted(store.bridgeExecutablePath)) antigravity install",
+                              after: s.antigravitySetupAfter)
         case .codex:
             Text(s.codexMissing)
                 .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func setupInstructions(intro: String, command: String, after: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(intro)
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 6) {
+                Text(command)
+                    .font(.system(.caption2, design: .monospaced))
+                    .textSelection(.enabled)
+                    .lineLimit(3)
+                    .padding(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 5))
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .help(s.copyCommand)
+            }
+            Text(after)
+                .font(.caption2)
                 .foregroundStyle(.secondary)
         }
     }

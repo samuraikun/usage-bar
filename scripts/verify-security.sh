@@ -7,7 +7,7 @@
 #
 # 確かめること:
 #   1. アプリ本体が App Sandbox に入っていて、通信の権限（network.*）を持たない
-#   2. ファイルの読み取り許可が想定した 4 つのディレクトリだけで、ほかの entitlement が無い
+#   2. ファイルの読み取り許可が想定した 5 つのディレクトリだけで、ほかの entitlement が無い
 #   3. 2 つの実行ファイルが、通信・別プログラムの起動・動的な読み込みに使う API を参照していない
 #   4. 2 つの実行ファイルに URL の文字列が埋め込まれていない
 #   5. システム以外のライブラリを読み込んでいない
@@ -76,7 +76,7 @@ if grep -qi 'network' <<<"$ENT"; then
 else
   pass "通信の権限（com.apple.security.network.*）が無い"
 fi
-EXPECTED='["/.claude/projects/","/.claude/usagebar/","/.codex/sessions/","/.codex/archived_sessions/"]'
+EXPECTED='["/.claude/projects/","/.claude/usagebar/","/.codex/sessions/","/.codex/archived_sessions/","/.gemini/usagebar/"]'
 ACTUAL="$(plutil -extract 'com\.apple\.security\.temporary-exception\.files\.home-relative-path\.read-only' json -o - - <<<"$ENT" 2>/dev/null | tr -d '\\')"
 if [[ "$ACTUAL" == "$EXPECTED" ]]; then
   pass "読み取りを許可したパスは想定どおり: $ACTUAL"

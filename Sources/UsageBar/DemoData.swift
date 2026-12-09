@@ -50,7 +50,18 @@ enum DemoData {
             ]
         )
 
-        return UsageSummary(claude: claude, codex: codex, generatedAt: now)
+        let antigravity = ProviderSummary(
+            provider: .antigravity,
+            rateLimits: RateLimitSnapshot(
+                observedAt: now.addingTimeInterval(-90),
+                windows: [
+                    RateWindow(id: "antigravity:Gemini Models:Weekly Limit Remaining", usedPercent: 21, windowMinutes: 10080,
+                               resetsAt: now.addingTimeInterval(5 * 86400 + 2 * 3600), scope: "Gemini Models", name: "Weekly Limit Remaining"),
+                ]
+            )
+        )
+
+        return UsageSummary(claude: claude, codex: codex, antigravity: antigravity, generatedAt: now)
     }
 }
 
@@ -66,6 +77,7 @@ struct DemoScreen: View {
                 MenuBarLabel(
                     claudePercent: store.menuBarPercent(for: .claude),
                     codexPercent: store.menuBarPercent(for: .codex),
+                    antigravityPercent: store.menuBarPercent(for: .antigravity),
                     showPercent: true,
                     language: store.language
                 )

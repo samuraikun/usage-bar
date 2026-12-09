@@ -24,6 +24,11 @@ public enum UsagePaths {
     /// Claude Code 自身の状態ファイル。中継コマンドだけが、モデルごとの枠を取り出すために読む（アプリは読めない）。
     public static var claudeConfig: String { realHome + "/.claude.json" }
     public static var claudeSettings: String { realHome + "/.claude/settings.json" }
+    /// Antigravity CLI の設定ディレクトリ。中継コマンドだけが、フックを登録するために書く（アプリは読めない）。
+    public static var antigravityConfigDirectory: String { realHome + "/.gemini/config" }
+    public static var antigravityHooks: String { antigravityConfigDirectory + "/hooks.json" }
+    public static var antigravityBridgeDirectory: String { realHome + "/.gemini/usagebar" }
+    public static var antigravityQuotaSnapshot: String { antigravityBridgeDirectory + "/antigravity-quota.json" }
     public static var codexSessions: String { realHome + "/.codex/sessions" }
     public static var codexArchivedSessions: String { realHome + "/.codex/archived_sessions" }
 }
